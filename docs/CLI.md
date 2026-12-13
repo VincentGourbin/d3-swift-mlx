@@ -19,7 +19,7 @@ The binary is `.xcodebuild/Build/Products/Release/d3`.
 | Variable | Meaning |
 |---|---|
 | `D3_MODELS_DIR` | models directory (default `~/Library/Caches/models`); a package lives in `<dir>/vllm-sr/<name>`, a pack in `<dir>/VincentGOURBIN/d3-mlx-packs/<name>/int<bits>` |
-| `HF_TOKEN` | Hugging Face token for downloads (else the stored `~/.cache/huggingface/token`); needed while the packs repository is private |
+| `HF_TOKEN` | Hugging Face token for downloads (else the stored `~/.cache/huggingface/token`); not needed for the public packages and packs |
 | `DECISION_API_KEY` | `d3 serve`: require `Authorization: Bearer <key>` on `/v1/models` and `/v1/systemone` |
 
 ## Model options (`ask`, `serve`, `bench`)

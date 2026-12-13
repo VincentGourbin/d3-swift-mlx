@@ -78,8 +78,7 @@ It saves download and disk, not memory: MLX never holds the whole bf16 checkpoin
 
 No 4-bit pack for d3-edge, d3-lite and d3-nano (their lowest recommended precision is 8 bits). `d3 download
 --package <name> --pack <bits>` fetches one (SHA-256 checked); an 8- or 4-bit profile then loads it. `d3 export-pack`
-writes one from a downloaded package. The repository is private for now: downloads need a Hugging Face token
-(`HF_TOKEN` or the stored one).
+writes one from a downloaded package. The repository is public: no token is needed.
 
 ## Licence
 
