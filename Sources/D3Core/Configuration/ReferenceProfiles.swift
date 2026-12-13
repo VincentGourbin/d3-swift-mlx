@@ -17,7 +17,8 @@ public struct D3ReferenceProfile: Sendable, Identifiable, Equatable {
     public let bits: Bits
     public let kind: Kind
     /// Weights: the pinned bf16 checkpoint, text tower quantized at load for 8 and 4 bits (group 64; vision
-    /// tower, norms, convolutions and readout keep their dtype). No pre-quantized pack is published.
+    /// tower, norms, convolutions and readout keep their dtype), or the package's prequantized pack (`D3Pack`),
+    /// which gives the same arrays.
     public let precision: D3Engine.Precision
     public let cacheLimitMB: Int?
     public let clearCacheAfterRequest: Bool

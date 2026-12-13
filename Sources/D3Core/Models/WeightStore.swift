@@ -4,6 +4,9 @@
 // Every tensor of model.safetensors must be taken by exactly one module (`remaining` is checked after the
 // model is built): a renamed or missing tensor is an error at load, never a silently random weight. Arrays
 // stay lazy until each module evaluates its own part (no global eval of every parameter at once).
+//
+// A prequantized pack (`D3PrequantizedPack`) stores the text tower's matrices as `<name>.weight` (packed uint32),
+// `<name>.scales` and `<name>.biases`, tagged in the safetensors metadata with the format, bits and group size.
 
 import Foundation
 import MLX
@@ -12,15 +15,21 @@ public final class WeightStore {
     private var parameters: [String: MLXArray]
     /// The dtype matrices and embeddings are cast to (bf16 by default, the checkpoint's own).
     public let dtype: DType
+    /// Set when the file is a prequantized pack: its matrices' bits and group size.
+    public let quantization: (bits: Int, groupSize: Int)?
+    /// The linear layers built so far (`dense(_:)`) with their checkpoint names: what a pack export quantizes.
+    private(set) var taken: [(name: String, dense: Dense)] = []
 
-    public init(parameters: [String: MLXArray], dtype: DType) {
+    public init(parameters: [String: MLXArray], dtype: DType, quantization: (bits: Int, groupSize: Int)? = nil) {
         self.parameters = parameters
         self.dtype = dtype
+        self.quantization = quantization
     }
 
     public static func load(_ url: URL, dtype: DType) throws -> WeightStore {
         guard FileManager.default.fileExists(atPath: url.path) else { throw D3Error.missingFile(url.lastPathComponent) }
-        return WeightStore(parameters: try MLX.loadArrays(url: url), dtype: dtype)
+        let (arrays, metadata) = try MLX.loadArraysAndMetadata(url: url)
+        return WeightStore(parameters: arrays, dtype: dtype, quantization: try D3PrequantizedPack.quantization(metadata))
     }
 
     /// The checkpoint of a package: `model.safetensors`, else the shards `model.safetensors.index.json` names.
@@ -64,9 +73,23 @@ public final class WeightStore {
         try takeRaw(name).asType(.float32) + 1
     }
 
-    /// A linear layer `name.weight` (and `name.bias` when `bias`).
+    /// A linear layer `name.weight` (and `name.bias` when `bias`); quantized when the pack stores it so.
     func dense(_ name: String, bias: Bool = false) throws -> Dense {
-        Dense(weight: try take("\(name).weight"), bias: bias ? try take("\(name).bias") : nil)
+        let b = bias ? try take("\(name).bias") : nil
+        let dense: Dense
+        if parameters["\(name).scales"] == nil {
+            dense = Dense(weight: try take("\(name).weight"), bias: b)
+        } else {
+            guard let quantization else {
+                throw D3Error.weightMismatch("\(name) is quantized but the file is not a tagged d3 pack")
+            }
+            // As stored: the packed uint32 weight, and the scales and biases in the dtype `MLX.quantized` gave them.
+            dense = Dense(quantized: try takeRaw("\(name).weight"), scales: try takeRaw("\(name).scales"),
+                          biases: try takeRaw("\(name).biases"), bias: b, bits: quantization.bits,
+                          groupSize: quantization.groupSize)
+        }
+        taken.append((name, dense))
+        return dense
     }
 
     /// Drops every tensor whose name starts with `prefix` (a part this run does not load), returning the count.
@@ -76,6 +99,9 @@ public final class WeightStore {
         for n in names { parameters.removeValue(forKey: n) }
         return names.count
     }
+
+    /// Every tensor not yet taken, as stored (a pack export starts from them).
+    var tensors: [String: MLXArray] { parameters }
 
     /// Tensors not taken by any module (must be empty once the model is built).
     public var remaining: [String] { parameters.keys.sorted() }

@@ -63,7 +63,7 @@ public final class TextModel {
 
     init(_ store: WeightStore, _ config: TextConfiguration) throws {
         self.config = config
-        embedTokens = Dense(weight: try store.take("language_model.embed_tokens.weight"))
+        embedTokens = try store.dense("language_model.embed_tokens")
         layers = try config.layerTypes.enumerated().map { try DecoderLayer(store, index: $0.offset, kind: $0.element, config) }
         norm = GainRMSNorm(gain: try store.takeGain("language_model.norm.weight"), eps: config.rmsNormEps)
     }

@@ -6,8 +6,9 @@ The binary is `.xcodebuild/Build/Products/Release/d3`.
 | Command | What it does |
 |---|---|
 | `d3 info [--package <name>]` | checks the local package and prints its architecture |
-| `d3 download [--package <name>] [--verify]` | downloads a package's pinned files (d3.1-nano: 4.4 GB; resumable, SHA-256 checked); `--verify` re-hashes local files |
-| `d3 packages` | lists the ported packages (d3.1-nano, d3-edge, d3-lite, d3-nano, d3-mini, d3-flash), their size, lowest recommended precision and whether each is downloaded |
+| `d3 download [--package <name>] [--pack 8\|4] [--verify]` | downloads a package's pinned files (d3.1-nano: 4.4 GB; resumable, SHA-256 checked), or with `--pack` its prequantized pack instead (d3.1-nano int4: 1.7 GB); `--verify` re-hashes local files |
+| `d3 packages` | lists the ported packages (d3.1-nano, d3-edge, d3-lite, d3-nano, d3-mini, d3-flash), their size, lowest recommended precision, their published packs and whether each is downloaded |
+| `d3 export-pack --package <name> --bits 8\|4 [--output <dir>]` | writes a prequantized pack of a downloaded package (default `<models dir>/VincentGOURBIN/d3-mlx-packs/<name>/int<bits>`); refused below the package's lowest recommended precision |
 | `d3 references` | lists the reference profiles and what each one fixes |
 | `d3 ask` | answers one System One request and prints the response JSON |
 | `d3 serve` | System One over HTTP on `127.0.0.1` (the upstream `d3_server.py` contract) |
@@ -17,8 +18,8 @@ The binary is `.xcodebuild/Build/Products/Release/d3`.
 
 | Variable | Meaning |
 |---|---|
-| `D3_MODELS_DIR` | models directory (default `~/Library/Caches/models`); a package lives in `<dir>/vllm-sr/<name>` |
-| `HF_TOKEN` | optional Hugging Face token for downloads (the model is public) |
+| `D3_MODELS_DIR` | models directory (default `~/Library/Caches/models`); a package lives in `<dir>/vllm-sr/<name>`, a pack in `<dir>/VincentGOURBIN/d3-mlx-packs/<name>/int<bits>` |
+| `HF_TOKEN` | Hugging Face token for downloads (else the stored `~/.cache/huggingface/token`); needed while the packs repository is private |
 | `DECISION_API_KEY` | `d3 serve`: require `Authorization: Bearer <key>` on `/v1/models` and `/v1/systemone` |
 
 ## Model options (`ask`, `serve`, `bench`)
@@ -29,6 +30,7 @@ The binary is `.xcodebuild/Build/Products/Release/d3`.
 | `--model <dir>` | `$D3_MODELS_DIR/vllm-sr/<package>` | package directory (overrides `--package`) |
 | `--profile <id>` | `16bit-fast` | a reference profile: `{4,8,16}bit-{fast,lean}`, `-text` suffix for text only; profiles below the package's lowest recommended precision are refused (4 bits on d3-edge, d3-lite, d3-nano) |
 | `--precision bf16\|int8\|int4\|fp32` | the profile's | override the profile's weight precision |
+| `--no-pack` | off | an 8- or 4-bit profile loads the package's prequantized pack when it is in the models directory (same answers, to the bit); this quantizes the bf16 package at load instead |
 | `--text-only` | off | do not load the vision tower (requests with images or videos are refused) |
 | `--permutation-average` | off | score choice questions in both option orders and average them (2x the question passes) |
 

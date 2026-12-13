@@ -27,3 +27,5 @@ sous-répertoires accumulent les conclusions durables. `agent-memory.md` : à li
 - [Mesure des six paquets](benchmarks/swift-packages-m3max.md) — poids, pics mémoire, jetons ; temps à refaire (GPU chargé).
 - [Formats d'image et orientation vidéo](pitfalls/image-formats-and-rotation.md) — palette, 16 bits, CMYK lus comme PIL ; rotation appliquée comme OpenCV ; JPEG à 0,5 niveau.
 - [Jetons d'image et grilles vidéo](pitfalls/video-merge-and-grids.md) — diviser par merge² une fois ; une grille MRoPE par groupe temporel.
+- [Mesure des packs](benchmarks/swift-packs-m3max.md) — tailles, tenseurs identiques, empreinte ; gain = téléchargement.
+- [Packs préquantifiés](decisions/prequantized-packs.md) — format, chargement sans bf16, publication `VincentGOURBIN/d3-mlx-packs` ; tenseurs identiques au bit, gain = téléchargement.

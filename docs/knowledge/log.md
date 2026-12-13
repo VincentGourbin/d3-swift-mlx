@@ -51,3 +51,9 @@
   6 paquets, ≤ 3·10⁻⁶) ; `d3 serve --package d3-lite` : health, models, POST, Box → 422 strict ; build iOS de
   `D3Core` OK ; scan patterns inchangé (5 × MLX-002 voulus). NOTICE des cinq paquets ajoutées aux notices.
   d3 27B non vérifié (son `d3_runtime.py` diffère de celui de d3-lite ; 52 Go, référence fp32 hors mémoire).
+- 2026-12-13 : packs préquantifiés (étape 1 du plan iPhone, calque du moteur YuE2-mlx-swift) : format
+  `d3-mlx-swift-prequantized-v1`, `d3 export-pack`, `download --pack`, catalogue `D3PackCatalogue.swift`. 9 packs
+  publiés dans `VincentGOURBIN/d3-mlx-packs` (privé) @ `94830a4f`, chacun : tenseurs identiques au bit, réponses
+  identiques ; SHA locaux = LFS du Hub (9/9) ; d3-edge int8 et d3.1-nano int4 retéléchargés dans un dossier vide et
+  lancés seuls. Gain = téléchargement (−40 à −60 %), pas la mémoire (−0,05 à −0,1 Go). Lexar débranché : export
+  dans un dossier temporaire.

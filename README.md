@@ -42,6 +42,7 @@ warm (the first request of a process takes a few seconds more while the kernels 
 | bf16 / int8 / int4 end to end | ✅ same top answer on every README question; max \|Δp\| vs torch bf16: 0.006 / 0.003 / 0.045 |
 | `d3 serve` (upstream HTTP contract, loopback only) | ✅ health, models, 404/405/307/401/422, chunked bodies |
 | Reference profiles `{4,8,16}bit-{fast,lean}` | ✅ measured, see [Benchmarks](docs/Benchmarks.md) |
+| Prequantized packs (8 and 4 bits, [VincentGOURBIN/d3-mlx-packs](https://huggingface.co/VincentGOURBIN/d3-mlx-packs), private for now) | ✅ 9 packs, every tensor identical to quantizing at load, same answers; downloaded into an empty directory and run alone (d3-edge int8, d3.1-nano int4). Download 40 to 60 % smaller; memory unchanged |
 | Box and track questions, images inside questions | ⛔ not in d3.1-nano (refused per question, as upstream) |
 | d3 (27B), d3-turbo, d3-ultra | ⛔ not ported (d3-turbo / d3-ultra features are refused at load); only the catalogue packages are verified |
 | iOS | 🔜 `D3Core` builds for iOS; not yet run on a device |
@@ -66,7 +67,8 @@ $D3 serve --port 8000                      # POST /v1/systemone on 127.0.0.1
 
 Weights live in `$D3_MODELS_DIR/vllm-sr/<package>` (default `~/Library/Caches/models`). Another package:
 `$D3 packages`, then `$D3 download --package d3-lite` and `$D3 ask --package d3-lite ...`
-([Weights](docs/Weights.md) lists sizes and revisions).
+([Weights](docs/Weights.md) lists sizes and revisions). A prequantized pack instead of the bf16 checkpoint:
+`$D3 download --package d3.1-nano --pack 4` (1.7 GB instead of 4.4 GB), then any `4bit-*` profile loads it.
 
 From Swift:
 
