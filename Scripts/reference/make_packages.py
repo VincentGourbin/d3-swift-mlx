@@ -3,8 +3,11 @@
 usage: python3 -I make_packages.py <repo root>
 Sizes and SHA-256 come from the Hub API (LFS files) or from hashing the file itself (small files), at the
 revision pinned below. Re-run after changing a revision; the output is reviewed like code.
+Also writes D3PackCatalogue.swift: the packs published in VincentGOURBIN/d3-mlx-packs, pinned at the repository's
+current revision (read with the stored Hugging Face token when the repository is private; the token is never
+printed).
 """
-import hashlib, json, sys, urllib.request
+import hashlib, json, os, sys, urllib.request
 
 PACKAGES = [
     # id, revision, swift name, summary, lowest recommended bits (RealPackageParityTests.precisions: 4 bits
@@ -17,11 +20,21 @@ PACKAGES = [
     ("d3-flash", "67e03e1bc157961c582ee7c6a35d9b15fada3dec", "d3Flash", "9B, noncausal, 4 shards", 4),
 ]
 SMALL = ["config.json", "decision_config.json", "tokenizer_config.json", "tokenizer.json", "MODEL_MANIFEST.json",
-         "assets/example-receipt.png"]
+         "assets/example-receipt.png", "LICENSE", "NOTICE"]
 
 
-def get(url):
-    with urllib.request.urlopen(url) as r:
+def token():
+    if os.environ.get("HF_TOKEN"):
+        return os.environ["HF_TOKEN"]
+    path = os.path.expanduser("~/.cache/huggingface/token")
+    return open(path).read().strip() if os.path.exists(path) else None
+
+
+def get(url, auth=False):
+    request = urllib.request.Request(url)
+    if auth and token():
+        request.add_header("Authorization", f"Bearer {token()}")
+    with urllib.request.urlopen(request) as r:
         return r.read()
 
 
@@ -68,3 +81,43 @@ lines.append("    public static let all = [" + ", ".join(p[2] for p in PACKAGES)
 lines.append("}")
 open(f"{sys.argv[1]}/Sources/D3Core/Loading/D3Packages.swift", "w").write("\n".join(lines) + "\n")
 print("wrote", len(PACKAGES), "packages")
+
+
+# The published packs (D3PrequantizedPack): every <package>/int<bits>/ folder of the packs repository.
+PACK_REPO = "VincentGOURBIN/d3-mlx-packs"
+PACK_FILES = ["config.json", "decision_config.json", "tokenizer_config.json", "tokenizer.json", "MODEL_MANIFEST.json",
+              "assets/example-receipt.png", "LICENSE", "NOTICE", "readout.safetensors", "model.safetensors"]
+info = json.loads(get(f"https://huggingface.co/api/models/{PACK_REPO}?blobs=true", auth=True))
+rev = info["sha"]
+by = {s["rfilename"]: s for s in info["siblings"]}
+order = [p[0] for p in PACKAGES]
+packs = sorted({tuple(n.split("/")[:2]) for n in by if n.endswith("/model.safetensors")},
+               key=lambda x: (order.index(x[0]), -int(x[1][3:])))
+out = ["// D3PackCatalogue.swift - the published prequantized packs (generated: Scripts/reference/make_packages.py)",
+       "// Copyright 2026 Vincent Gourbin", "//",
+       f"// {PACK_REPO} at revision {rev[:8]}; sizes and SHA-256 from the Hub's LFS metadata or the files themselves.",
+       "", "import Foundation", "", "extension D3Pack {"]
+names = []
+for package, bits_dir in packs:
+    bits = int(bits_dir[3:])
+    fs = []
+    for n in PACK_FILES:
+        entry = by[f"{package}/{bits_dir}/{n}"]
+        if entry.get("lfs"):
+            fs.append((n, entry["lfs"]["size"], entry["lfs"]["sha256"]))
+        else:
+            data = get(f"https://huggingface.co/{PACK_REPO}/resolve/{rev}/{package}/{bits_dir}/{n}", auth=True)
+            fs.append((n, len(data), hashlib.sha256(data).hexdigest()))
+    swift = [p[2] for p in PACKAGES if p[0] == package][0] + f"Int{bits}"
+    names.append(swift)
+    out.append(f"    /// {package}, text tower in {bits} bits, {sum(f[1] for f in fs) / 1e9:.2f} GB.")
+    out.append(f'    public static let {swift} = D3Pack(package: "{package}", bits: {bits}, revision: "{rev}", files: [')
+    for n, sz, sha in fs:
+        out.append(f'        ("{n}", {size(sz)}, "{sha}"),')
+    out.append("    ])")
+out.append("")
+out.append("    /// Every published pack.")
+out.append("    public static let all: [D3Pack] = [" + ", ".join(names) + "]")
+out.append("}")
+open(f"{sys.argv[1]}/Sources/D3Core/Loading/D3PackCatalogue.swift", "w").write("\n".join(out) + "\n")
+print("wrote", len(names), "packs at", rev[:8])

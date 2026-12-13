@@ -10,7 +10,8 @@ struct D3CLI: AsyncParsableCommand {
     static let configuration = CommandConfiguration(
         commandName: "d3",
         abstract: "vllm-sr's d3 decision models on Apple Silicon with MLX: typed decisions with a probability for every answer.",
-        subcommands: [Info.self, Download.self, Packages.self, References.self, Ask.self, Serve.self, Bench.self])
+        subcommands: [Info.self, Download.self, Packages.self, ExportPack.self, References.self, Ask.self, Serve.self,
+                      Bench.self])
 }
 
 /// The package to use: `--package` (a name from `d3 packages`), d3.1-nano by default.
@@ -42,6 +43,10 @@ struct Packages: ParsableCommand {
         for p in D3Package.all {
             let local = (try? p.status(in: root).isComplete) == true ? "downloaded" : "not downloaded"
             print("\(p.id.padding(toLength: 10, withPad: " ", startingAt: 0)) \(String(format: "%5.1f GB", Double(p.totalBytes) / 1e9))  \(p.summary), \(p.lowestBits) bits or more — \(local)")
+            for pack in D3Pack.all where pack.package == p.id {
+                let here = (try? pack.status(in: root).isComplete) == true ? "downloaded" : "not downloaded"
+                print("  \(String(format: "int%d pack %5.1f GB", pack.bits, Double(pack.totalBytes) / 1e9)) — \(here) (download --pack \(pack.bits))")
+            }
         }
         print("d3 download --package <name> fetches one; d3-turbo, d3-ultra and d3 (27B) are not ported")
     }
@@ -81,11 +86,25 @@ struct ModelOptions: ParsableArguments {
         return precision.map { "\(base), \($0.rawValue)" } ?? base
     }
 
-    var directory: URL {
-        get throws {
-            try model.map { URL(fileURLWithPath: ($0 as NSString).expandingTildeInPath, isDirectory: true) }
-                ?? package.resolved.directory(in: package.root)
+    @Flag(help: "Quantize the bf16 package at load even when the profile's prequantized pack is present.")
+    var noPack = false
+
+    /// The package directory, or for an 8- or 4-bit precision the matching pack when one is in the models
+    /// directory (`d3 download --pack`, `d3 export-pack`).
+    func directory(bits: Int) throws -> URL {
+        if let model { return URL(fileURLWithPath: (model as NSString).expandingTildeInPath, isDirectory: true) }
+        let pkg = try package.resolved
+        if bits < 16, !noPack {
+            let pack = D3Pack.directory(package: pkg.id, bits: bits, in: package.root)
+            if FileManager.default.fileExists(atPath: pack.appendingPathComponent("model.safetensors").path) { return pack }
         }
+        guard (try? pkg.status(in: package.root).isComplete) == true else {
+            let packs = D3Pack.all.filter { $0.package == pkg.id }.map { "\($0.bits)" }
+            throw ValidationError("\(pkg.id) is not downloaded: `d3 download --package \(pkg.id)`"
+                + (packs.isEmpty ? "" : ", or a prequantized pack with an \(packs.joined(separator: " or "))-bit profile "
+                   + "(`d3 download --package \(pkg.id) --pack \(packs.last!)`)"))
+        }
+        return pkg.directory(in: package.root)
     }
 
     func load() async throws -> D3Engine {
@@ -97,11 +116,41 @@ struct ModelOptions: ParsableArguments {
                 + "use an \(p.lowestBits)bit or 16bit profile")
         }
         options.permutationAverage = permutationAverage
-        return try await D3Engine.load(directory: try directory, options: options)
+        return try await D3Engine.load(directory: try directory(bits: bits), options: options)
     }
 }
 
 extension D3Engine.Precision: ExpressibleByArgument {}
+
+struct ExportPack: ParsableCommand {
+    static let configuration = CommandConfiguration(
+        commandName: "export-pack",
+        abstract: "Write a prequantized 8- or 4-bit pack of a downloaded package (loads without the bf16 checkpoint).")
+
+    @OptionGroup var package: PackageOption
+
+    @Option(help: "8 or 4.")
+    var bits: Int
+
+    @Option(help: "Destination (default: <models dir>/VincentGOURBIN/d3-mlx-packs/<package>/int<bits>).")
+    var output: String?
+
+    func run() throws {
+        let pkg = try package.resolved, root = package.root
+        guard bits >= pkg.lowestBits else {
+            throw ValidationError("\(pkg.id) changes top answers below \(pkg.lowestBits) bits: no \(bits)-bit pack")
+        }
+        guard try pkg.status(in: root).isComplete else { throw ValidationError("\(pkg.id) is not downloaded (`d3 download`)") }
+        let destination = output.map { URL(fileURLWithPath: ($0 as NSString).expandingTildeInPath, isDirectory: true) }
+            ?? D3Pack.directory(package: pkg.id, bits: bits, in: root)
+        let started = Date()
+        try D3PrequantizedPack.export(from: pkg.directory(in: root), bits: bits, to: destination,
+                                      repository: pkg.repository, revision: pkg.revision)
+        let size = (try? FileManager.default.attributesOfItem(atPath: destination.appendingPathComponent("model.safetensors").path))?[.size] as? Int64 ?? 0
+        print(String(format: "EXPORT OK (%@ int%d, model.safetensors %.2f GB, %.1f s) → %@", pkg.id, bits, Double(size) / 1e9,
+                     Date().timeIntervalSince(started), destination.path))
+    }
+}
 
 struct References: ParsableCommand {
     static let configuration = CommandConfiguration(abstract: "List the reference profiles and what each one fixes.")
@@ -152,8 +201,27 @@ struct Download: AsyncParsableCommand {
     @Flag(help: "Check the SHA-256 of every local file (reads every byte) instead of sizes only.")
     var verify = false
 
+    @Option(help: "Download the package's prequantized pack instead (8 or 4 bits; `d3 packages` lists them).")
+    var pack: Int?
+
     func run() async throws {
         let pkg = try package.resolved, root = package.root
+        if let pack {
+            guard let p = D3Pack.named(pkg.id, bits: pack) else {
+                throw ValidationError("no published \(pack)-bit pack of \(pkg.id); see `d3 packages`")
+            }
+            let status = try p.status(in: root, verify: verify)
+            guard !status.isComplete else {
+                print("DOWNLOAD OK (\(p.id): \(p.files.count) files present, \(verify ? "SHA-256 verified" : "sizes checked"))")
+                return
+            }
+            print(String(format: "downloading %d files (%.2f GB) into %@", status.missing.count,
+                         Double(status.missingBytes) / 1e9, p.directory(in: root).path))
+            let reporter = ProgressReporter()
+            try await HubDownloader(root: root).download(status.missing) { reporter.report($0) }
+            print("DOWNLOAD OK (\(status.missing.count) files downloaded and SHA-256 verified)")
+            return
+        }
         let status = try pkg.status(in: root, verify: verify)
         let checked = verify ? "SHA-256 verified" : "sizes checked"
         guard !status.isComplete else {

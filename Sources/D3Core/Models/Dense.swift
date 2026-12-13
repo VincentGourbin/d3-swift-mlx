@@ -17,7 +17,26 @@ public final class Dense {
         self.bias = bias
     }
 
+    /// A layer already quantized (a prequantized pack): packed weight, scales and biases as `MLX.quantized` gives them.
+    public init(quantized weight: MLXArray, scales: MLXArray, biases: MLXArray, bias: MLXArray? = nil, bits: Int,
+                groupSize: Int) {
+        self.weight = weight
+        self.bias = bias
+        self.scales = scales
+        self.biases = biases
+        self.bits = bits
+        self.groupSize = groupSize
+    }
+
     public var isQuantized: Bool { scales != nil }
+    public var quantizationBits: Int? { isQuantized ? bits : nil }
+
+    /// The stored tensors under `name` (`name.weight`, and `.scales` / `.biases` when quantized; never the bias).
+    func tensors(_ name: String) -> [String: MLXArray] {
+        var out = ["\(name).weight": weight]
+        if let scales, let biases { out["\(name).scales"] = scales; out["\(name).biases"] = biases }
+        return out
+    }
     public var outputDimensions: Int { isQuantized ? scales!.dim(0) : weight.dim(0) }
 
     /// Replaces the weight by its affine quantization (as `nn.quantize`, group 64).

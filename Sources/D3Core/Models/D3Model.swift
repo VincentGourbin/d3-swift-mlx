@@ -11,6 +11,10 @@ public final class D3Model {
     let visionTower: VisionModel?
     /// `[255, hidden]` float32: one row per answer code (`readout.safetensors`).
     let readout: MLXArray
+    /// The bits of a prequantized pack's text tower; nil for a bf16 checkpoint.
+    public let prequantizedBits: Int?
+    /// The text tower's linear layers by checkpoint name (embeddings first): what `quantize` and a pack export touch.
+    let textDense: [(name: String, dense: Dense)]
 
     /// Loads `model.safetensors` or its shards (in `dtype`, bf16 by default as the checkpoint) and `readout.safetensors`
     /// (always float32). Every checkpoint tensor must be taken by one module. `loadVision: false` skips the
@@ -19,6 +23,15 @@ public final class D3Model {
         self.configuration = configuration
         let store = try WeightStore.load(directory: directory, dtype: dtype)
         text = try TextModel(store, configuration.text)
+        let named = store.taken.filter { $0.name.hasPrefix("language_model.") }
+        guard Set(named.map { ObjectIdentifier($0.dense) }) == Set(text.dense.map(ObjectIdentifier.init)),
+              named.count == text.dense.count else {
+            throw D3Error.weightMismatch("the text tower's linear layers do not match the checkpoint's names")
+        }
+        textDense = named
+        let bits = Set(text.dense.map(\.quantizationBits))
+        guard bits.count == 1 else { throw D3Error.weightMismatch("the pack quantizes only part of the text tower") }
+        prequantizedBits = bits.first!
         if loadVision {
             visionTower = try VisionModel(store, configuration.vision)
         } else {
@@ -65,6 +78,7 @@ public final class D3Model {
     /// Replaces the text tower's matrices by affine-quantized ones (`bits` 4 or 8, group 64); the vision tower,
     /// the norms, the convolutions and the readout stay in their dtype.
     public func quantize(bits: Int, groupSize: Int = 64) {
+        precondition(prequantizedBits == nil, "a prequantized pack is quantized once")
         for dense in text.dense { dense.quantize(bits: bits, groupSize: groupSize) }
     }
 }

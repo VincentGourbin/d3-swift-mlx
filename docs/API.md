@@ -44,6 +44,19 @@ try await lite.download()                            // 1.7 GB into $D3_MODELS_D
 let small = try await D3Engine.load(directory: lite.directory())
 ```
 
+Prequantized packs (`D3Pack.all`, published in `VincentGOURBIN/d3-mlx-packs`): the text tower already in 8 or 4
+bits, every other file the engine reads next to it, so a pack loads without the bf16 checkpoint and gives the same
+arrays, so the same answers, as quantizing it at load. Load a pack with its own precision; any other throws.
+
+```swift
+let pack = D3Pack.named("d3.1-nano", bits: 4)!
+try await pack.download()                            // 1.7 GB instead of 4.4 GB
+let options = D3Engine.Options(profile: D3ReferenceProfile.named("4bit-lean")!)
+let engine = try await D3Engine.load(directory: pack.directory(), options: options)
+```
+
+`D3PrequantizedPack.export(from:bits:to:repository:revision:)` writes a pack from a downloaded package.
+
 The `noncausal_full_attention` packages (all but d3.1-nano) read each question's whole prompt in both directions
 and run it as its own row; they take no `assets`, answer Box / track questions with `invalid_question`, and their
 error answers carry no `reason`, as their own runtime.
@@ -65,7 +78,7 @@ back as Swift errors, never as a crash of the host.
 
 | Field | Default | Meaning |
 |---|---|---|
-| `precision` | `.bf16` | `.bf16` (the checkpoint's), `.int8`, `.int4` (text tower quantized at load) or `.fp32` |
+| `precision` | `.bf16` | `.bf16` (the checkpoint's), `.int8`, `.int4` (text tower quantized at load, or a pack's own) or `.fp32` |
 | `permutationAverage` | `false` | score choice questions in both option orders and average (2x the question passes) |
 | `cacheLimit` | 2 GB | `Memory.cacheLimit` set at load; `nil` leaves the host's setting |
 | `clearCacheAfterRequest` | `false` | free MLX's buffer cache after each request |

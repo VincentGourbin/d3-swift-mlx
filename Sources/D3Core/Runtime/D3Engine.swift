@@ -67,10 +67,19 @@ public final class D3Engine: @unchecked Sendable {
                 let model = try D3Model(directory: directory, configuration: configuration,
                                         dtype: options.precision == .fp32 ? .float32 : .bfloat16,
                                         loadVision: options.loadVision)
-                switch options.precision {
-                case .int8: model.quantize(bits: 8)
-                case .int4: model.quantize(bits: 4)
-                default: break
+                if let bits = model.prequantizedBits {
+                    // A pack is quantized once, when it was made: its bits are the precision.
+                    let packPrecision: Precision = bits == 8 ? .int8 : .int4
+                    guard options.precision == packPrecision else {
+                        throw D3Error.invalidRequest("\(directory.lastPathComponent) is a \(bits)-bit pack: load it with "
+                                                     + "precision \(packPrecision.rawValue), not \(options.precision.rawValue)")
+                    }
+                } else {
+                    switch options.precision {
+                    case .int8: model.quantize(bits: 8)
+                    case .int4: model.quantize(bits: 4)
+                    default: break
+                    }
                 }
                 for part in model.parts { eval(part) }
                 let runtime = try D3Runtime(model: model, decision: decision, tokenizer: tokenizer,
